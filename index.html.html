@@ -1,0 +1,1279 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Orange Cheer LED Pro - ไฟสแตนเชียร์ & แปรอักษรกีฬาสี</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Kanit, Chakra Petch, Mali, Chonburi -->
+    <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@700&family=Chonburi&family=Kanit:wght@400;600;800;900&family=Mali:wght@700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Kanit', sans-serif;
+            background-color: #050505;
+            color: #ffffff;
+            overflow: hidden;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* เอฟเฟกต์ตะแกรงไฟ LED เสมือนจริง */
+        .led-overlay {
+            background-image: radial-gradient(rgba(0, 0, 0, 0.1) 1px, rgba(0, 0, 0, 0.82) 2px);
+            background-size: 6px 6px;
+            pointer-events: none;
+        }
+
+        /* ซ่อน Scrollbar */
+        ::-webkit-scrollbar {
+            display: none;
+        }
+
+        /* สไตล์ Range Slider ธีมสีส้ม */
+        input[type="range"] {
+            -webkit-appearance: none;
+            background: rgba(255, 255, 255, 0.15);
+            height: 6px;
+            border-radius: 999px;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #ff6600;
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(255, 102, 0, 0.9);
+        }
+    </style>
+</head>
+<body class="w-screen h-screen relative flex flex-col justify-between">
+
+    <!-- พื้นที่แสดงผลหลัก (แตะเพื่อซ่อน/แสดงเมนู) -->
+    <div id="displayArea" class="fixed inset-0 w-full h-full flex items-center justify-center bg-black cursor-pointer">
+        <canvas id="ledCanvas" class="w-full h-full block"></canvas>
+        <div id="ledGridOverlay" class="led-overlay fixed inset-0 w-full h-full opacity-55"></div>
+    </div>
+
+    <!-- ข้อความแจ้งเตือนแบบลอย -->
+    <div id="toastMsg" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-neutral-900/95 border border-orange-500 text-white px-4 py-2 rounded-full text-xs sm:text-sm shadow-2xl backdrop-blur-md transition-all duration-300 opacity-0 pointer-events-none whitespace-nowrap">
+        แจ้งเตือน
+    </div>
+
+    <!-- หน้าต่างล็อกหน้าจอ (ป้องกันมือโดนปุ่มขณะโบก) -->
+    <div id="lockOverlay" class="hidden fixed inset-0 z-50 flex flex-col items-center justify-end pb-12 pointer-events-none">
+        <button id="unlockBtn" class="pointer-events-auto px-5 py-2.5 rounded-full bg-black/75 border border-orange-500/80 text-orange-300 text-xs font-bold backdrop-blur-md shadow-lg active:scale-95 transition">
+            🔒 กดค้าง 1.5 วิ เพื่อปลดล็อกหน้าจอ
+        </button>
+    </div>
+
+    <!-- หน้าต่างจัดการห้องซิงค์หลายเครื่อง (Multi-Device Sync Modal) -->
+    <div id="syncModal" class="hidden fixed inset-0 z-40 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-neutral-900 border border-orange-500/50 rounded-3xl w-full max-w-sm p-5 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between border-b border-white/10 pb-3">
+                <h2 class="font-extrabold text-base text-orange-400 flex items-center gap-2">
+                    📡 ซิงค์สแตนเชียร์หลายเครื่อง
+                </h2>
+                <button id="closeSyncModalBtn" class="w-8 h-8 rounded-full bg-neutral-800 text-neutral-400 hover:text-white flex items-center justify-center">✕</button>
+            </div>
+
+            <!-- สถานะห้องปัจจุบัน -->
+            <div id="syncActiveStatus" class="hidden bg-orange-500/15 border border-orange-500/40 rounded-2xl p-3.5 space-y-2.5">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <span class="text-[11px] text-orange-300 block">สถานะการเชื่อมต่อ</span>
+                        <span id="syncRoleText" class="text-sm font-bold text-white">หัวหน้าสแตน (ห้อง 1234)</span>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-full bg-green-500/20 text-green-400 text-xs font-bold animate-pulse">● ออนไลน์</span>
+                </div>
+                <div id="hostWaveControl" class="hidden pt-1">
+                    <button id="triggerWaveBtn" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-orange-600 to-amber-500 text-white font-bold text-xs shadow-lg active:scale-95 transition">
+                        🌊 ปล่อยคลื่นแสงเวฟตามเลขที่นั่ง
+                    </button>
+                </div>
+                <button id="leaveRoomBtn" class="w-full py-2 rounded-xl bg-neutral-800 hover:bg-red-950/60 text-red-400 text-xs font-semibold transition">
+                    ออกจากห้องซิงค์
+                </button>
+            </div>
+
+            <!-- ฟอร์มสร้าง / เข้าร่วมห้อง -->
+            <div id="syncSetupForm" class="space-y-4">
+                <div>
+                    <button id="createRoomBtn" class="w-full py-3 rounded-2xl bg-gradient-to-r from-orange-600 to-amber-500 text-white font-extrabold text-sm shadow-lg hover:brightness-110 active:scale-95 transition">
+                        👑 สร้างห้องสแตนเชียร์ใหม่ (หัวหน้า)
+                    </button>
+                    <p class="text-[11px] text-neutral-400 text-center mt-1.5">คุมสี ข้อความ และจังหวะให้เครื่องอื่นเปลี่ยนตามทันที</p>
+                </div>
+
+                <div class="relative flex py-1 items-center">
+                    <div class="flex-grow border-t border-white/10"></div>
+                    <span class="flex-shrink mx-3 text-xs text-neutral-500">หรือเข้าร่วมห้อง</span>
+                    <div class="flex-grow border-t border-white/10"></div>
+                </div>
+
+                <div class="space-y-2.5">
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="text-[11px] text-neutral-400 block mb-1">เลขที่นั่ง (1-50)</label>
+                            <input type="number" id="seatNumberInput" min="1" max="99" value="1" class="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-3 py-2 text-sm text-center font-bold text-white focus:outline-none focus:border-orange-500">
+                        </div>
+                        <div>
+                            <label class="text-[11px] text-neutral-400 block mb-1">รหัสห้อง 4 หลัก</label>
+                            <input type="text" id="joinRoomCodeInput" maxlength="4" placeholder="เช่น 8899" class="w-full bg-neutral-800 border border-neutral-700 rounded-xl px-3 py-2 text-sm text-center font-bold tracking-widest text-orange-400 focus:outline-none focus:border-orange-500">
+                        </div>
+                    </div>
+                    <button id="joinRoomBtn" class="w-full py-2.5 rounded-xl bg-neutral-800 border border-orange-500/50 text-orange-300 font-bold text-xs hover:bg-orange-500/20 active:scale-95 transition">
+                        🤝 เข้าร่วมห้องเชียร์
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- แถบด้านบน -->
+    <header id="topBar" class="relative z-20 flex items-center justify-between p-3 sm:p-4 bg-gradient-to-b from-black/90 to-transparent transition-opacity duration-300">
+        <div class="flex items-center gap-2">
+            <span id="beatIndicator" class="w-3 h-3 rounded-full bg-orange-500 transition-transform duration-75"></span>
+            <h1 class="font-extrabold text-sm sm:text-base tracking-wide bg-gradient-to-r from-orange-500 via-amber-400 to-yellow-300 bg-clip-text text-transparent">
+                ORANGE LED
+            </h1>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+            <!-- ปุ่มเลือกจังหวะ: นุ่มนวล / กระพริบปกติ / ปิด -->
+            <button id="toggleBeatBtn" class="px-2.5 py-1.5 rounded-full text-xs font-bold bg-orange-500/20 border border-orange-500/60 text-orange-300 hover:bg-orange-500/30 transition active:scale-95">
+                💓 จังหวะ: นุ่มนวล
+            </button>
+
+            <!-- ปุ่มเคาะจังหวะ -->
+            <button id="tapTempoBtn" class="px-2.5 py-1.5 rounded-full text-xs font-bold bg-orange-600 text-white shadow hover:bg-orange-500 transition active:scale-90">
+                🥁 เคาะ
+            </button>
+
+            <!-- ปุ่มซิงค์ห้อง -->
+            <button id="openSyncModalBtn" class="px-2.5 py-1.5 rounded-full text-xs font-bold bg-neutral-800/90 border border-neutral-700 text-amber-300 hover:border-orange-500 transition active:scale-95">
+                📡 ซิงค์
+            </button>
+
+            <!-- ปุ่มล็อกหน้าจอ -->
+            <button id="lockScreenBtn" class="p-2 rounded-full bg-neutral-800/90 border border-neutral-700 text-neutral-300 hover:text-white transition active:scale-95" title="ล็อกหน้าจอ">
+                🔒
+            </button>
+
+            <!-- ปุ่มเต็มหน้าจอ -->
+            <button id="fullscreenBtn" class="p-2 rounded-full bg-neutral-800/90 border border-neutral-700 hover:border-amber-400 transition active:scale-95" title="เต็มหน้าจอ">
+                <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"></path>
+                </svg>
+            </button>
+        </div>
+    </header>
+
+    <!-- แผงควบคุมด้านล่าง -->
+    <footer id="controlPanel" class="relative z-20 p-3.5 pb-5 bg-neutral-950/90 backdrop-blur-xl border-t border-orange-500/30 rounded-t-3xl transition-transform duration-300 max-h-[62vh] overflow-y-auto">
+        
+        <!-- เลือกโหมดหลัก 3 โหมด -->
+        <div class="grid grid-cols-3 gap-1.5 mb-3 bg-neutral-900 p-1 rounded-2xl border border-white/5">
+            <button data-mode="banner" class="mode-btn py-2 px-1 rounded-xl text-xs font-bold bg-gradient-to-r from-orange-600 to-amber-500 text-white shadow-md transition">
+                ป้ายไฟวิ่ง
+            </button>
+            <button data-mode="strobe" class="mode-btn py-2 px-1 rounded-xl text-xs font-semibold text-neutral-400 hover:text-white transition">
+                ไฟแฟลช
+            </button>
+            <button data-mode="matrix" class="mode-btn py-2 px-1 rounded-xl text-xs font-semibold text-neutral-400 hover:text-white transition">
+                กราฟิก & รูปภาพ
+            </button>
+        </div>
+
+        <!-- 1. ตั้งค่าโหมด: ป้ายไฟวิ่ง (Banner) -->
+        <div id="bannerSettings" class="space-y-2.5 mb-3.5">
+            <div class="flex gap-2">
+                <input type="text" id="bannerTextInput" value="คณะสีส้ม สู้ๆ! 🧡🔥 แชมป์แน่นอน!" placeholder="พิมพ์ข้อความเชียร์..." 
+                    class="flex-1 bg-neutral-900 border border-neutral-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-orange-500">
+                <button id="clearTextBtn" class="px-3 py-2 bg-neutral-800 rounded-xl text-xs text-neutral-300 hover:bg-neutral-700">ล้าง</button>
+            </div>
+
+            <!-- ข้อความเชียร์ด่วน -->
+            <div class="flex gap-1.5 overflow-x-auto pb-0.5">
+                <button class="preset-msg-btn shrink-0 px-2.5 py-1 rounded-lg bg-orange-500/15 border border-orange-500/40 text-xs text-orange-200 hover:bg-orange-500/30" data-msg="คณะสีส้ม สู้ๆ! 🧡🔥">🧡 คณะสีส้ม สู้ๆ!</button>
+                <button class="preset-msg-btn shrink-0 px-2.5 py-1 rounded-lg bg-orange-500/15 border border-orange-500/40 text-xs text-orange-200 hover:bg-orange-500/30" data-msg="แชมป์แน่นอน! 🏆✨">🏆 แชมป์แน่นอน!</button>
+                <button class="preset-msg-btn shrink-0 px-2.5 py-1 rounded-lg bg-orange-500/15 border border-orange-500/40 text-xs text-orange-200 hover:bg-orange-500/30" data-msg="เฮ้! ลุยเลย! ⚡">⚡ เฮ้! ลุยเลย!</button>
+                <button class="preset-msg-btn shrink-0 px-2.5 py-1 rounded-lg bg-orange-500/15 border border-orange-500/40 text-xs text-orange-200 hover:bg-orange-500/30" data-msg="ORANGE POWER 🦁">🦁 ORANGE POWER</button>
+            </div>
+
+            <!-- เลือกฟอนต์ 4 สไตล์ -->
+            <div class="grid grid-cols-4 gap-1.5">
+                <button data-font="'Kanit', sans-serif" class="font-btn py-1.5 rounded-xl text-xs font-bold bg-orange-600/30 border border-orange-500 text-white">ตัวหนา</button>
+                <button data-font="'Chakra Petch', sans-serif" class="font-btn py-1.5 rounded-xl text-xs font-semibold bg-neutral-900 border border-neutral-700 text-neutral-300" style="font-family: 'Chakra Petch', sans-serif;">ดิจิทัล</button>
+                <button data-font="'Mali', cursive" class="font-btn py-1.5 rounded-xl text-xs font-semibold bg-neutral-900 border border-neutral-700 text-neutral-300" style="font-family: 'Mali', cursive;">ลายมือ</button>
+                <button data-font="'Chonburi', serif" class="font-btn py-1.5 rounded-xl text-xs font-semibold bg-neutral-900 border border-neutral-700 text-neutral-300" style="font-family: 'Chonburi', serif;">พู่กัน</button>
+            </div>
+            
+            <div class="grid grid-cols-2 gap-3 pt-1">
+                <div>
+                    <div class="flex justify-between text-xs text-neutral-400 mb-1">
+                        <span>ความเร็วตัววิ่ง</span>
+                        <span id="speedVal">5</span>
+                    </div>
+                    <input type="range" id="scrollSpeed" min="0" max="15" value="5" class="w-full">
+                </div>
+                <div>
+                    <div class="flex justify-between text-xs text-neutral-400 mb-1">
+                        <span>ขนาดตัวอักษร</span>
+                        <span id="sizeVal">ใหญ่เต็มจอ</span>
+                    </div>
+                    <input type="range" id="fontSizeSlider" min="1" max="3" value="2" class="w-full">
+                </div>
+            </div>
+        </div>
+
+        <!-- 2. ตั้งค่าโหมด: ไฟแฟลชเวที -->
+        <div id="strobeSettings" class="hidden space-y-2 mb-3.5">
+            <div class="grid grid-cols-3 gap-2">
+                <button data-strobecolor="orange-fire" class="strobe-style-btn py-2 rounded-xl text-xs font-semibold bg-orange-600/30 border border-orange-500 text-white">
+                    🔥 ส้ม-ทอง-ขาว
+                </button>
+                <button data-strobecolor="single" class="strobe-style-btn py-2 rounded-xl text-xs font-semibold bg-neutral-900 border border-neutral-700 text-neutral-300">
+                    🧡 สีเดียวตามจังหวะ
+                </button>
+                <button data-strobecolor="white" class="strobe-style-btn py-2 rounded-xl text-xs font-semibold bg-neutral-900 border border-neutral-700 text-neutral-300">
+                    ⚡ แฟลชขาวรัว
+                </button>
+            </div>
+        </div>
+
+        <!-- 3. ตั้งค่าโหมด: กราฟิก & รูปภาพปรับแต่งเอง -->
+        <div id="matrixSettings" class="hidden space-y-2.5 mb-3.5">
+            <!-- เลือกรูปแบบกราฟิก 5 แบบ + รูปภาพของเรา -->
+            <div class="grid grid-cols-6 gap-1">
+                <button data-graphic="bars" class="graphic-style-btn py-2 px-0.5 rounded-xl text-[10px] font-semibold bg-orange-600/30 border border-orange-500 text-white flex flex-col items-center gap-0.5">
+                    <span>📊</span><span>แท่งไฟ</span>
+                </button>
+                <button data-graphic="heart" class="graphic-style-btn py-2 px-0.5 rounded-xl text-[10px] font-semibold bg-neutral-900 border border-neutral-700 text-neutral-300 flex flex-col items-center gap-0.5">
+                    <span>🧡</span><span>หัวใจ</span>
+                </button>
+                <button data-graphic="flame" class="graphic-style-btn py-2 px-0.5 rounded-xl text-[10px] font-semibold bg-neutral-900 border border-neutral-700 text-neutral-300 flex flex-col items-center gap-0.5">
+                    <span>🔥</span><span>เปลวไฟ</span>
+                </button>
+                <button data-graphic="beams" class="graphic-style-btn py-2 px-0.5 rounded-xl text-[10px] font-semibold bg-neutral-900 border border-neutral-700 text-neutral-300 flex flex-col items-center gap-0.5">
+                    <span>✨</span><span>ลำแสง</span>
+                </button>
+                <button data-graphic="radial" class="graphic-style-btn py-2 px-0.5 rounded-xl text-[10px] font-semibold bg-neutral-900 border border-neutral-700 text-neutral-300 flex flex-col items-center gap-0.5">
+                    <span>🌊</span><span>คลื่น</span>
+                </button>
+                <button data-graphic="image" class="graphic-style-btn py-2 px-0.5 rounded-xl text-[10px] font-semibold bg-neutral-900 border border-neutral-700 text-amber-300 flex flex-col items-center gap-0.5">
+                    <span>🖼️</span><span>รูปภาพ</span>
+                </button>
+            </div>
+
+            <!-- แถบปรับแต่งกราฟิกเอง (ขนาด, ความหนาแน่น/จำนวน, รูปแบบการขยับ) -->
+            <div class="bg-neutral-900/80 border border-white/5 rounded-2xl p-2.5 space-y-2">
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <div class="flex justify-between text-[11px] text-neutral-400 mb-1">
+                            <span>ขนาดกราฟิก/รูป</span>
+                            <span id="graphicScaleVal">100%</span>
+                        </div>
+                        <input type="range" id="graphicScaleSlider" min="40" max="160" value="100" class="w-full">
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-[11px] text-neutral-400 mb-1">
+                            <span>ความถี่/จำนวน</span>
+                            <span id="graphicDensityVal">ปานกลาง</span>
+                        </div>
+                        <input type="range" id="graphicDensitySlider" min="1" max="3" value="2" class="w-full">
+                    </div>
+                </div>
+
+                <!-- แอดรูปภาพเอง & เลือกท่าเคลื่อนไหวของรูป -->
+                <div id="customImageControls" class="hidden pt-1.5 border-t border-white/10 space-y-2">
+                    <div class="flex items-center gap-2">
+                        <label for="imageUploadInput" class="flex-1 py-2 px-3 rounded-xl bg-gradient-to-r from-orange-600 to-amber-500 text-white text-xs font-bold text-center cursor-pointer shadow active:scale-95 transition">
+                            📁 เลือกรูปภาพ / โลโก้สีส้ม
+                        </label>
+                        <input type="file" id="imageUploadInput" accept="image/*" class="hidden">
+                        <button id="toggleImageFrameBtn" class="px-2.5 py-2 rounded-xl bg-neutral-800 border border-neutral-700 text-[11px] text-neutral-300">
+                            ทรง: วงกลม
+                        </button>
+                    </div>
+                    <div class="grid grid-cols-4 gap-1">
+                        <button data-imgmotion="pulse" class="img-motion-btn py-1 rounded-lg text-[11px] font-bold bg-orange-600/30 border border-orange-500 text-white">ขยายตามจังหวะ</button>
+                        <button data-imgmotion="spin" class="img-motion-btn py-1 rounded-lg text-[11px] font-semibold bg-neutral-800 border border-neutral-700 text-neutral-300">หมุนวน</button>
+                        <button data-imgmotion="swing" class="img-motion-btn py-1 rounded-lg text-[11px] font-semibold bg-neutral-800 border border-neutral-700 text-neutral-300">โยกซ้ายขวา</button>
+                        <button data-imgmotion="float" class="img-motion-btn py-1 rounded-lg text-[11px] font-semibold bg-neutral-800 border border-neutral-700 text-neutral-300">ลอยนุ่มๆ</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- แถบตั้งค่าร่วม: เฉดสี เอฟเฟกต์กรอบ/ไล่เฉด และความเร็ว BPM -->
+        <div class="pt-2.5 border-t border-white/10 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5">
+                    <button data-color="#ff6600" class="color-btn w-6 h-6 rounded-full bg-[#ff6600] ring-2 ring-white scale-110 transition" title="ส้มสด"></button>
+                    <button data-color="#ff3d00" class="color-btn w-6 h-6 rounded-full bg-[#ff3d00] transition" title="ส้มแสด"></button>
+                    <button data-color="#ff9e00" class="color-btn w-6 h-6 rounded-full bg-[#ff9e00] transition" title="ส้มทอง"></button>
+                    <button data-color="#ffbe0b" class="color-btn w-6 h-6 rounded-full bg-[#ffbe0b] transition" title="เหลืองอำพัน"></button>
+                    <button data-color="#ffffff" class="color-btn w-6 h-6 rounded-full bg-[#ffffff] transition" title="ขาวแปรอักษร"></button>
+                    <input type="color" id="customColorPicker" value="#ff6600" class="w-6 h-6 rounded-full overflow-hidden border-0 bg-transparent cursor-pointer" title="เลือกสีเอง">
+                </div>
+
+                <!-- ปุ่มลูกเล่นกรอบไฟ & ไล่เฉดสี -->
+                <div class="flex items-center gap-1.5">
+                    <button id="toggleBorderBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-neutral-900 border border-neutral-700 text-neutral-300 transition">
+                        กรอบไฟ: ปิด
+                    </button>
+                    <button id="toggleGradientBtn" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-neutral-900 border border-neutral-700 text-neutral-300 transition">
+                        ไล่เฉด: ปิด
+                    </button>
+                </div>
+            </div>
+
+            <div>
+                <div class="flex justify-between text-xs text-neutral-400 mb-1">
+                    <span>ความเร็วจังหวะ (BPM)</span>
+                    <span id="bpmVal">135</span>
+                </div>
+                <input type="range" id="bpmSlider" min="60" max="200" value="135" class="w-full">
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        // สถานะหลักของแอป
+        const AppState = {
+            mode: 'banner',
+            text: 'คณะสีส้ม สู้ๆ! 🧡🔥 แชมป์แน่นอน!',
+            fontFamily: "'Kanit', sans-serif",
+            scrollSpeed: 5,
+            fontSizeLevel: 2,
+            primaryColor: '#ff6600',
+            strobeStyle: 'orange-fire',
+            graphicStyle: 'bars',
+            graphicScale: 1.0,
+            graphicDensity: 2, // 1 = น้อย, 2 = ปานกลาง, 3 = หนาแน่น
+            imageShape: 'circle', // 'circle', 'square'
+            imageMotion: 'pulse', // 'pulse', 'spin', 'swing', 'float'
+            beatMode: 'smooth', // 'smooth' (นุ่มนวล), 'blink' (กระพริบปกติ), 'off' (ปิด)
+            neonBorder: false,
+            gradientText: false,
+            bpm: 135,
+            uiVisible: true,
+            isLocked: false,
+            smoothBeat: 0,
+            frequencyData: new Uint8Array(64),
+            fireColorIndex: 0,
+            // ข้อมูลซิงค์หลายเครื่อง
+            syncRole: 'none',
+            roomCode: '',
+            seatNumber: 1,
+            waveFlashEnergy: 0
+        };
+
+        const ORANGE_FIRE_COLORS = ['#ff6600', '#ff9e00', '#ff3d00', '#ffffff'];
+        let customUploadedImage = null;
+        let customImageDataUrl = '';
+
+        // อ้างอิง DOM Elements
+        const canvas = document.getElementById('ledCanvas');
+        const ctx = canvas.getContext('2d');
+        const displayArea = document.getElementById('displayArea');
+        const ledGridOverlay = document.getElementById('ledGridOverlay');
+        const topBar = document.getElementById('topBar');
+        const controlPanel = document.getElementById('controlPanel');
+        const beatIndicator = document.getElementById('beatIndicator');
+        const toastMsg = document.getElementById('toastMsg');
+
+        let scrollX = window.innerWidth;
+        let animTime = 0;
+        let lastBeatIndex = -1;
+        let particles = [];
+        let wakeLock = null;
+
+        // ระบบซิงค์หลายเครื่องผ่าน BroadcastChannel
+        const syncChannel = ('BroadcastChannel' in window) ? new BroadcastChannel('orange_cheer_sync_channel') : null;
+
+        function showToast(msg) {
+            toastMsg.textContent = msg;
+            toastMsg.style.opacity = '1';
+            clearTimeout(toastMsg._timer);
+            toastMsg._timer = setTimeout(() => {
+                toastMsg.style.opacity = '0';
+            }, 2500);
+        }
+
+        async function requestWakeLock() {
+            try {
+                if ('wakeLock' in navigator) {
+                    wakeLock = await navigator.wakeLock.request('screen');
+                }
+            } catch (err) {
+                console.log('WakeLock unavailable:', err);
+            }
+        }
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // ระบบซิงค์ข้อมูลระหว่างเครื่อง
+        function broadcastState() {
+            if (AppState.syncRole !== 'host' || !syncChannel) return;
+            try {
+                syncChannel.postMessage({
+                    type: 'STATE_UPDATE',
+                    roomCode: AppState.roomCode,
+                    state: {
+                        mode: AppState.mode,
+                        text: AppState.text,
+                        fontFamily: AppState.fontFamily,
+                        scrollSpeed: AppState.scrollSpeed,
+                        fontSizeLevel: AppState.fontSizeLevel,
+                        primaryColor: AppState.primaryColor,
+                        strobeStyle: AppState.strobeStyle,
+                        graphicStyle: AppState.graphicStyle,
+                        graphicScale: AppState.graphicScale,
+                        graphicDensity: AppState.graphicDensity,
+                        imageShape: AppState.imageShape,
+                        imageMotion: AppState.imageMotion,
+                        beatMode: AppState.beatMode,
+                        neonBorder: AppState.neonBorder,
+                        gradientText: AppState.gradientText,
+                        bpm: AppState.bpm
+                    }
+                });
+            } catch (e) {
+                console.error(e);
+            }
+        }
+
+        function applySyncedState(remote) {
+            Object.assign(AppState, remote);
+            document.getElementById('bannerTextInput').value = AppState.text;
+            document.getElementById('scrollSpeed').value = AppState.scrollSpeed;
+            document.getElementById('speedVal').textContent = AppState.scrollSpeed;
+            document.getElementById('fontSizeSlider').value = AppState.fontSizeLevel;
+            const sizeLabels = ['กลาง', 'ใหญ่เต็มจอ', 'ยักษ์พิเศษ'];
+            document.getElementById('sizeVal').textContent = sizeLabels[AppState.fontSizeLevel - 1] || 'ใหญ่เต็มจอ';
+            document.getElementById('graphicScaleSlider').value = Math.round(AppState.graphicScale * 100);
+            document.getElementById('graphicScaleVal').textContent = `${Math.round(AppState.graphicScale * 100)}%`;
+            document.getElementById('graphicDensitySlider').value = AppState.graphicDensity;
+            const densityLabels = ['น้อย', 'ปานกลาง', 'หนาแน่น'];
+            document.getElementById('graphicDensityVal').textContent = densityLabels[AppState.graphicDensity - 1] || 'ปานกลาง';
+            document.getElementById('bpmSlider').value = AppState.bpm;
+            document.getElementById('bpmVal').textContent = AppState.bpm;
+            updateBeatToggleUI();
+            updateModeUI(AppState.mode);
+            updateEffectButtonsUI();
+        }
+
+        if (syncChannel) {
+            syncChannel.onmessage = (event) => {
+                const data = event.data;
+                if (!data || data.roomCode !== AppState.roomCode) return;
+
+                if (data.type === 'STATE_UPDATE' && AppState.syncRole === 'guest') {
+                    applySyncedState(data.state);
+                } else if (data.type === 'REQUEST_SYNC' && AppState.syncRole === 'host') {
+                    broadcastState();
+                    if (customImageDataUrl) {
+                        syncChannel.postMessage({
+                            type: 'IMAGE_UPDATE',
+                            roomCode: AppState.roomCode,
+                            dataUrl: customImageDataUrl
+                        });
+                    }
+                } else if (data.type === 'IMAGE_UPDATE' && AppState.syncRole === 'guest') {
+                    const img = new Image();
+                    img.onload = () => { customUploadedImage = img; };
+                    img.src = data.dataUrl;
+                } else if (data.type === 'WAVE_TRIGGER') {
+                    const delayMs = (AppState.seatNumber - 1) * 140;
+                    setTimeout(() => {
+                        AppState.waveFlashEnergy = 1.0;
+                    }, delayMs);
+                }
+            };
+        }
+
+        function updateSyncModalUI() {
+            const activeBox = document.getElementById('syncActiveStatus');
+            const setupForm = document.getElementById('syncSetupForm');
+            const hostWaveCtrl = document.getElementById('hostWaveControl');
+            const syncBtn = document.getElementById('openSyncModalBtn');
+
+            if (AppState.syncRole === 'none') {
+                activeBox.classList.add('hidden');
+                setupForm.classList.remove('hidden');
+                syncBtn.innerHTML = '📡 ซิงค์';
+                syncBtn.className = 'px-2.5 py-1.5 rounded-full text-xs font-bold bg-neutral-800/90 border border-neutral-700 text-amber-300 hover:border-orange-500 transition active:scale-95';
+            } else {
+                activeBox.classList.remove('hidden');
+                setupForm.classList.add('hidden');
+                if (AppState.syncRole === 'host') {
+                    document.getElementById('syncRoleText').textContent = `หัวหน้าสแตน (รหัสห้อง: ${AppState.roomCode})`;
+                    hostWaveCtrl.classList.remove('hidden');
+                    syncBtn.innerHTML = `👑 ${AppState.roomCode}`;
+                } else {
+                    document.getElementById('syncRoleText').textContent = `ลูกทีมห้อง ${AppState.roomCode} (ที่นั่ง #${AppState.seatNumber})`;
+                    hostWaveCtrl.classList.add('hidden');
+                    syncBtn.innerHTML = `🤝 #${AppState.seatNumber}`;
+                }
+                syncBtn.className = 'px-2.5 py-1.5 rounded-full text-xs font-bold bg-orange-600 text-white shadow transition active:scale-95';
+            }
+        }
+
+        document.getElementById('openSyncModalBtn').addEventListener('click', () => {
+            document.getElementById('syncModal').classList.remove('hidden');
+        });
+        document.getElementById('closeSyncModalBtn').addEventListener('click', () => {
+            document.getElementById('syncModal').classList.add('hidden');
+        });
+
+        document.getElementById('createRoomBtn').addEventListener('click', () => {
+            const code = Math.floor(1000 + Math.random() * 9000).toString();
+            AppState.syncRole = 'host';
+            AppState.roomCode = code;
+            AppState.seatNumber = 1;
+            updateSyncModalUI();
+            broadcastState();
+            showToast(`👑 สร้างห้อง ${code} สำเร็จ! แชร์รหัสให้เพื่อนได้เลย`);
+        });
+
+        document.getElementById('joinRoomBtn').addEventListener('click', () => {
+            const code = document.getElementById('joinRoomCodeInput').value.trim();
+            const seat = parseInt(document.getElementById('seatNumberInput').value, 10) || 1;
+            if (code.length !== 4) {
+                showToast('⚠️ กรุณากรอกรหัสห้อง 4 หลัก');
+                return;
+            }
+            AppState.syncRole = 'guest';
+            AppState.roomCode = code;
+            AppState.seatNumber = seat;
+            updateSyncModalUI();
+            if (syncChannel) {
+                syncChannel.postMessage({ type: 'REQUEST_SYNC', roomCode: code });
+            }
+            document.getElementById('syncModal').classList.add('hidden');
+            showToast(`🤝 เข้าร่วมห้อง ${code} (ที่นั่ง #${seat}) แล้ว`);
+        });
+
+        document.getElementById('leaveRoomBtn').addEventListener('click', () => {
+            AppState.syncRole = 'none';
+            AppState.roomCode = '';
+            updateSyncModalUI();
+            showToast('ออกจากห้องซิงค์แล้ว');
+        });
+
+        document.getElementById('triggerWaveBtn').addEventListener('click', () => {
+            if (AppState.syncRole !== 'host') return;
+            AppState.waveFlashEnergy = 1.0;
+            if (syncChannel) {
+                syncChannel.postMessage({ type: 'WAVE_TRIGGER', roomCode: AppState.roomCode });
+            }
+            showToast('🌊 ปล่อยคลื่นแสงเวฟแล้ว!');
+        });
+
+        // สลับโหมดหลัก 3 โหมด
+        function updateModeUI(selectedMode) {
+            AppState.mode = selectedMode;
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                if (btn.dataset.mode === selectedMode) {
+                    btn.className = 'mode-btn py-2 px-1 rounded-xl text-xs font-bold bg-gradient-to-r from-orange-600 to-amber-500 text-white shadow-md transition';
+                } else {
+                    btn.className = 'mode-btn py-2 px-1 rounded-xl text-xs font-semibold text-neutral-400 hover:text-white transition';
+                }
+            });
+
+            document.getElementById('bannerSettings').classList.toggle('hidden', selectedMode !== 'banner');
+            document.getElementById('strobeSettings').classList.toggle('hidden', selectedMode !== 'strobe');
+            document.getElementById('matrixSettings').classList.toggle('hidden', selectedMode !== 'matrix');
+            ledGridOverlay.style.opacity = (selectedMode === 'matrix' && AppState.graphicStyle === 'image') ? '0.25' : '0.55';
+        }
+
+        document.querySelectorAll('.mode-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                updateModeUI(btn.dataset.mode);
+                broadcastState();
+            });
+        });
+
+        // ตั้งค่าป้ายไฟวิ่ง (Banner)
+        document.getElementById('bannerTextInput').addEventListener('input', (e) => {
+            AppState.text = e.target.value || ' ';
+            broadcastState();
+        });
+
+        document.getElementById('clearTextBtn').addEventListener('click', () => {
+            const input = document.getElementById('bannerTextInput');
+            input.value = '';
+            input.focus();
+            AppState.text = ' ';
+            broadcastState();
+        });
+
+        document.querySelectorAll('.preset-msg-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const msg = btn.dataset.msg;
+                document.getElementById('bannerTextInput').value = msg;
+                AppState.text = msg;
+                scrollX = canvas.width;
+                broadcastState();
+            });
+        });
+
+        document.querySelectorAll('.font-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                AppState.fontFamily = btn.dataset.font;
+                document.querySelectorAll('.font-btn').forEach(b => {
+                    b.className = 'font-btn py-1.5 rounded-xl text-xs font-semibold bg-neutral-900 border border-neutral-700 text-neutral-300';
+                });
+                btn.className = 'font-btn py-1.5 rounded-xl text-xs font-bold bg-orange-600/30 border border-orange-500 text-white';
+                broadcastState();
+            });
+        });
+
+        document.getElementById('scrollSpeed').addEventListener('input', (e) => {
+            AppState.scrollSpeed = parseInt(e.target.value, 10);
+            document.getElementById('speedVal').textContent = AppState.scrollSpeed;
+            broadcastState();
+        });
+
+        document.getElementById('fontSizeSlider').addEventListener('input', (e) => {
+            AppState.fontSizeLevel = parseInt(e.target.value, 10);
+            const labels = ['กลาง', 'ใหญ่เต็มจอ', 'ยักษ์พิเศษ'];
+            document.getElementById('sizeVal').textContent = labels[AppState.fontSizeLevel - 1] || 'ใหญ่เต็มจอ';
+            broadcastState();
+        });
+
+        // ตั้งค่าไฟแฟลช (Strobe)
+        document.querySelectorAll('.strobe-style-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                AppState.strobeStyle = btn.dataset.strobecolor;
+                document.querySelectorAll('.strobe-style-btn').forEach(b => {
+                    b.className = 'strobe-style-btn py-2 rounded-xl text-xs font-semibold bg-neutral-900 border border-neutral-700 text-neutral-300';
+                });
+                btn.className = 'strobe-style-btn py-2 rounded-xl text-xs font-semibold bg-orange-600/30 border border-orange-500 text-white';
+                broadcastState();
+            });
+        });
+
+        // ตั้งค่ากราฟิก 5 แบบ & รูปภาพปรับแต่งเอง (Matrix)
+        document.querySelectorAll('.graphic-style-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                AppState.graphicStyle = btn.dataset.graphic;
+                document.querySelectorAll('.graphic-style-btn').forEach(b => {
+                    b.className = 'graphic-style-btn py-2 px-0.5 rounded-xl text-[10px] font-semibold bg-neutral-900 border border-neutral-700 text-neutral-300 flex flex-col items-center gap-0.5';
+                });
+                btn.className = 'graphic-style-btn py-2 px-0.5 rounded-xl text-[10px] font-semibold bg-orange-600/30 border border-orange-500 text-white flex flex-col items-center gap-0.5';
+                
+                const isImage = AppState.graphicStyle === 'image';
+                document.getElementById('customImageControls').classList.toggle('hidden', !isImage);
+                ledGridOverlay.style.opacity = isImage ? '0.25' : '0.55';
+                broadcastState();
+            });
+        });
+
+        document.getElementById('graphicScaleSlider').addEventListener('input', (e) => {
+            const pct = parseInt(e.target.value, 10);
+            AppState.graphicScale = pct / 100;
+            document.getElementById('graphicScaleVal').textContent = `${pct}%`;
+            broadcastState();
+        });
+
+        document.getElementById('graphicDensitySlider').addEventListener('input', (e) => {
+            AppState.graphicDensity = parseInt(e.target.value, 10);
+            const labels = ['น้อย', 'ปานกลาง', 'หนาแน่น'];
+            document.getElementById('graphicDensityVal').textContent = labels[AppState.graphicDensity - 1] || 'ปานกลาง';
+            broadcastState();
+        });
+
+        // อัปโหลดรูปภาพของตัวเอง
+        document.getElementById('imageUploadInput').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const img = new Image();
+                img.onload = () => {
+                    customUploadedImage = img;
+                    customImageDataUrl = ev.target.result;
+                    showToast('🖼️ โหลดรูปภาพสำเร็จ! แสดงผลบนหน้าจอแล้ว');
+                    if (AppState.syncRole === 'host' && syncChannel) {
+                        syncChannel.postMessage({
+                            type: 'IMAGE_UPDATE',
+                            roomCode: AppState.roomCode,
+                            dataUrl: customImageDataUrl
+                        });
+                    }
+                };
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+
+        document.getElementById('toggleImageFrameBtn').addEventListener('click', () => {
+            AppState.imageShape = AppState.imageShape === 'circle' ? 'square' : 'circle';
+            document.getElementById('toggleImageFrameBtn').textContent = AppState.imageShape === 'circle' ? 'ทรง: วงกลม' : 'ทรง: เต็มภาพ';
+            broadcastState();
+        });
+
+        document.querySelectorAll('.img-motion-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                AppState.imageMotion = btn.dataset.imgmotion;
+                document.querySelectorAll('.img-motion-btn').forEach(b => {
+                    b.className = 'img-motion-btn py-1 rounded-lg text-[11px] font-semibold bg-neutral-800 border border-neutral-700 text-neutral-300';
+                });
+                btn.className = 'img-motion-btn py-1 rounded-lg text-[11px] font-bold bg-orange-600/30 border border-orange-500 text-white';
+                broadcastState();
+            });
+        });
+
+        // ตั้งค่าสี กรอบไฟ ไล่เฉด และ BPM
+        document.querySelectorAll('.color-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                AppState.primaryColor = btn.dataset.color;
+                document.querySelectorAll('.color-btn').forEach(b => b.classList.remove('ring-2', 'ring-white', 'scale-110'));
+                btn.classList.add('ring-2', 'ring-white', 'scale-110');
+                broadcastState();
+            });
+        });
+
+        document.getElementById('customColorPicker').addEventListener('input', (e) => {
+            AppState.primaryColor = e.target.value;
+            document.querySelectorAll('.color-btn').forEach(b => b.classList.remove('ring-2', 'ring-white', 'scale-110'));
+            broadcastState();
+        });
+
+        function updateEffectButtonsUI() {
+            const bBtn = document.getElementById('toggleBorderBtn');
+            const gBtn = document.getElementById('toggleGradientBtn');
+            bBtn.textContent = AppState.neonBorder ? 'กรอบไฟ: เปิด' : 'กรอบไฟ: ปิด';
+            bBtn.className = AppState.neonBorder
+                ? 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-orange-600/30 border border-orange-500 text-white transition'
+                : 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-neutral-900 border border-neutral-700 text-neutral-300 transition';
+
+            gBtn.textContent = AppState.gradientText ? 'ไล่เฉด: เปิด' : 'ไล่เฉด: ปิด';
+            gBtn.className = AppState.gradientText
+                ? 'px-2.5 py-1 rounded-lg text-[11px] font-bold bg-orange-600/30 border border-orange-500 text-white transition'
+                : 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-neutral-900 border border-neutral-700 text-neutral-300 transition';
+        }
+
+        document.getElementById('toggleBorderBtn').addEventListener('click', () => {
+            AppState.neonBorder = !AppState.neonBorder;
+            updateEffectButtonsUI();
+            broadcastState();
+        });
+
+        document.getElementById('toggleGradientBtn').addEventListener('click', () => {
+            AppState.gradientText = !AppState.gradientText;
+            updateEffectButtonsUI();
+            broadcastState();
+        });
+
+        document.getElementById('bpmSlider').addEventListener('input', (e) => {
+            AppState.bpm = parseInt(e.target.value, 10);
+            document.getElementById('bpmVal').textContent = AppState.bpm;
+            broadcastState();
+        });
+
+        // ปุ่มเลือกจังหวะ 3 แบบ: นุ่มนวล (smooth) / กระพริบปกติ (blink) / ปิด (off)
+        const toggleBeatBtn = document.getElementById('toggleBeatBtn');
+        function updateBeatToggleUI() {
+            if (AppState.beatMode === 'smooth') {
+                toggleBeatBtn.textContent = '💓 จังหวะ: นุ่มนวล';
+                toggleBeatBtn.className = 'px-2.5 py-1.5 rounded-full text-xs font-bold bg-orange-500/20 border border-orange-500/60 text-orange-300 hover:bg-orange-500/30 transition active:scale-95';
+            } else if (AppState.beatMode === 'blink') {
+                toggleBeatBtn.textContent = '⚡ จังหวะ: กระพริบ';
+                toggleBeatBtn.className = 'px-2.5 py-1.5 rounded-full text-xs font-bold bg-amber-500/25 border border-amber-400 text-amber-200 hover:bg-amber-500/35 transition active:scale-95';
+            } else {
+                toggleBeatBtn.textContent = '💤 จังหวะ: ปิด';
+                toggleBeatBtn.className = 'px-2.5 py-1.5 rounded-full text-xs font-bold bg-neutral-800 border border-neutral-700 text-neutral-400 hover:text-white transition active:scale-95';
+            }
+        }
+
+        toggleBeatBtn.addEventListener('click', () => {
+            if (AppState.beatMode === 'smooth') {
+                AppState.beatMode = 'blink';
+                showToast('⚡ เปลี่ยนเป็นจังหวะกระพริบปกติ');
+            } else if (AppState.beatMode === 'blink') {
+                AppState.beatMode = 'off';
+                showToast('💤 ปิดจังหวะกระพริบ (สว่างนิ่งตลอด)');
+            } else {
+                AppState.beatMode = 'smooth';
+                showToast('💓 เปลี่ยนเป็นจังหวะนุ่มนวล');
+            }
+            updateBeatToggleUI();
+            broadcastState();
+        });
+
+        // ปุ่มเคาะจังหวะ (Tap Tempo)
+        let tapTimes = [];
+        document.getElementById('tapTempoBtn').addEventListener('click', () => {
+            const now = performance.now();
+            if (tapTimes.length > 0 && now - tapTimes[tapTimes.length - 1] > 2000) {
+                tapTimes = [];
+            }
+            tapTimes.push(now);
+            if (tapTimes.length >= 2) {
+                let totalDiff = 0;
+                for (let i = 1; i < tapTimes.length; i++) {
+                    totalDiff += tapTimes[i] - tapTimes[i - 1];
+                }
+                const avgDiff = totalDiff / (tapTimes.length - 1);
+                const newBpm = Math.min(200, Math.max(60, Math.round(60000 / avgDiff)));
+                AppState.bpm = newBpm;
+                document.getElementById('bpmSlider').value = newBpm;
+                document.getElementById('bpmVal').textContent = newBpm;
+                if (AppState.beatMode === 'off') {
+                    AppState.beatMode = 'smooth';
+                    updateBeatToggleUI();
+                }
+                showToast(`🥁 ตั้งจังหวะกลองที่ ${newBpm} BPM`);
+                broadcastState();
+            }
+        });
+
+        // ล็อกหน้าจอป้องกันมือไปโดนปุ่ม
+        const lockOverlay = document.getElementById('lockOverlay');
+        const unlockBtn = document.getElementById('unlockBtn');
+        let unlockTimer = null;
+
+        document.getElementById('lockScreenBtn').addEventListener('click', () => {
+            AppState.isLocked = true;
+            AppState.uiVisible = false;
+            topBar.classList.add('opacity-0', 'pointer-events-none');
+            controlPanel.classList.add('translate-y-full', 'pointer-events-none');
+            lockOverlay.classList.remove('hidden');
+            showToast('🔒 ล็อกหน้าจอแล้ว (กดปุ่มด้านล่างค้าง 1.5 วิ เพื่อปลดล็อก)');
+        });
+
+        function startUnlock() {
+            unlockBtn.textContent = '⏳ กำลังปลดล็อก...';
+            unlockTimer = setTimeout(() => {
+                AppState.isLocked = false;
+                AppState.uiVisible = true;
+                lockOverlay.classList.add('hidden');
+                topBar.classList.remove('opacity-0', 'pointer-events-none');
+                controlPanel.classList.remove('translate-y-full', 'pointer-events-none');
+                unlockBtn.textContent = '🔒 กดค้าง 1.5 วิ เพื่อปลดล็อกหน้าจอ';
+                showToast('🔓 ปลดล็อกหน้าจอเรียบร้อย');
+            }, 1500);
+        }
+
+        function cancelUnlock() {
+            clearTimeout(unlockTimer);
+            unlockBtn.textContent = '🔒 กดค้าง 1.5 วิ เพื่อปลดล็อกหน้าจอ';
+        }
+
+        unlockBtn.addEventListener('mousedown', startUnlock);
+        unlockBtn.addEventListener('touchstart', (e) => { e.preventDefault(); startUnlock(); });
+        unlockBtn.addEventListener('mouseup', cancelUnlock);
+        unlockBtn.addEventListener('mouseleave', cancelUnlock);
+        unlockBtn.addEventListener('touchend', cancelUnlock);
+
+        // แตะพื้นที่แสดงผลเพื่อซ่อน/แสดงเมนู
+        displayArea.addEventListener('click', () => {
+            if (AppState.isLocked) return;
+            AppState.uiVisible = !AppState.uiVisible;
+            if (AppState.uiVisible) {
+                topBar.classList.remove('opacity-0', 'pointer-events-none');
+                controlPanel.classList.remove('translate-y-full', 'pointer-events-none');
+            } else {
+                topBar.classList.add('opacity-0', 'pointer-events-none');
+                controlPanel.classList.add('translate-y-full', 'pointer-events-none');
+                showToast('แตะหน้าจออีกครั้งเพื่อเปิดแผงควบคุม');
+            }
+            requestWakeLock();
+        });
+
+        // ปุ่มเต็มหน้าจอ
+        document.getElementById('fullscreenBtn').addEventListener('click', () => {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(() => {});
+            } else {
+                document.exitFullscreen().catch(() => {});
+            }
+            requestWakeLock();
+        });
+
+        // คำนวณจังหวะ BPM (สมูท / กระพริบปกติ / ปิด)
+        function updateBeat(now) {
+            if (AppState.beatMode === 'off') {
+                AppState.smoothBeat = 0;
+                beatIndicator.style.transform = 'scale(1)';
+                beatIndicator.style.opacity = '0.4';
+                for (let i = 0; i < 64; i++) {
+                    AppState.frequencyData[i] = 110 + Math.sin(animTime * 2 + i * 0.25) * 45;
+                }
+                return;
+            }
+
+            const beatDuration = 60000 / AppState.bpm;
+            const beatProgress = (now % beatDuration) / beatDuration; // 0.0 -> 1.0
+            const currentBeatIndex = Math.floor(now / beatDuration);
+
+            // สลับสีไฟทุกจังหวะใหม่
+            if (currentBeatIndex !== lastBeatIndex) {
+                lastBeatIndex = currentBeatIndex;
+                AppState.fireColorIndex = (AppState.fireColorIndex + 1) % ORANGE_FIRE_COLORS.length;
+            }
+
+            if (AppState.beatMode === 'smooth') {
+                // คลื่นไซน์นุ่มนวล (0.0 -> 1.0 -> 0.0)
+                AppState.smoothBeat = 0.5 - 0.5 * Math.cos(beatProgress * Math.PI * 2);
+            } else if (AppState.beatMode === 'blink') {
+                // กระพริบเปิด-ปิดปกติ (ครึ่งจังหวะสว่าง ครึ่งจังหวะหรี่)
+                AppState.smoothBeat = beatProgress < 0.5 ? 1.0 : 0.05;
+            }
+
+            // อัปเดตไฟสถานะด้านบน
+            beatIndicator.style.opacity = '1';
+            beatIndicator.style.transform = `scale(${1 + AppState.smoothBeat * 0.45})`;
+
+            // สร้างคลื่นกราฟิกสำหรับแท่งไฟ
+            for (let i = 0; i < 64; i++) {
+                const wave = Math.sin(animTime * 3 + i * 0.3) * 0.5 + 0.5;
+                AppState.frequencyData[i] = (wave * 110 + AppState.smoothBeat * 145);
+            }
+        }
+
+        // วาดกราฟิกเคลื่อนไหว 5 แบบ + รูปภาพที่อัปโหลดเอง
+        function renderGraphics(w, h, activeColor) {
+            const beatBoost = AppState.beatMode === 'off' ? 0.35 : AppState.smoothBeat;
+            const scaleMult = AppState.graphicScale;
+            const densityMult = AppState.graphicDensity; // 1, 2, 3
+
+            if (AppState.graphicStyle === 'bars') {
+                const cols = densityMult === 1 ? 10 : (densityMult === 2 ? 18 : 28);
+                const rows = densityMult === 1 ? 14 : (densityMult === 2 ? 24 : 34);
+                const drawW = w * Math.min(1, scaleMult);
+                const offsetX = (w - drawW) / 2;
+                const cellW = drawW / cols;
+                const cellH = h / rows;
+
+                for (let c = 0; c < cols; c++) {
+                    const freqIdx = Math.floor((c / cols) * 48);
+                    const val = (AppState.frequencyData[freqIdx] / 255) * Math.min(1.3, scaleMult);
+                    const activeRows = Math.max(2, Math.floor(val * rows));
+
+                    for (let r = 0; r < rows; r++) {
+                        const rowFromBottom = rows - 1 - r;
+                        if (rowFromBottom < activeRows) {
+                            ctx.fillStyle = rowFromBottom > rows * 0.78 ? '#ffffff' : activeColor;
+                            ctx.globalAlpha = 0.7 + beatBoost * 0.3;
+                        } else {
+                            ctx.fillStyle = 'rgba(255, 102, 0, 0.08)';
+                            ctx.globalAlpha = 1;
+                        }
+                        ctx.beginPath();
+                        ctx.roundRect(offsetX + c * cellW + 2, r * cellH + 2, Math.max(2, cellW - 4), Math.max(2, cellH - 4), 4);
+                        ctx.fill();
+                    }
+                }
+                ctx.globalAlpha = 1;
+
+            } else if (AppState.graphicStyle === 'heart') {
+                const cx = w / 2;
+                const cy = h / 2;
+                const baseSize = Math.min(w, h) * 0.28 * scaleMult;
+                const pulseScale = 1 + beatBoost * 0.22;
+
+                ctx.save();
+                ctx.translate(cx, cy);
+                ctx.scale(pulseScale, pulseScale);
+
+                const layers = densityMult;
+                for (let l = layers; l >= 1; l--) {
+                    const layerRatio = l / layers;
+                    ctx.beginPath();
+                    const s = (baseSize * layerRatio) / 16;
+                    for (let t = 0; t <= Math.PI * 2; t += 0.05) {
+                        const x = 16 * Math.pow(Math.sin(t), 3) * s;
+                        const y = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * s;
+                        if (t === 0) ctx.moveTo(x, y);
+                        else ctx.lineTo(x, y);
+                    }
+                    ctx.closePath();
+                    if (l === 1) {
+                        ctx.fillStyle = activeColor;
+                        ctx.shadowColor = AppState.primaryColor;
+                        ctx.shadowBlur = 25 + beatBoost * 35;
+                        ctx.fill();
+                    } else {
+                        ctx.strokeStyle = AppState.primaryColor;
+                        ctx.lineWidth = 4;
+                        ctx.globalAlpha = 0.45;
+                        ctx.stroke();
+                        ctx.globalAlpha = 1;
+                    }
+                }
+                ctx.restore();
+
+            } else if (AppState.graphicStyle === 'flame') {
+                const maxParticles = densityMult === 1 ? 25 : (densityMult === 2 ? 50 : 90);
+                if (particles.length < maxParticles) {
+                    particles.push({
+                        x: Math.random() * w,
+                        y: h + 10,
+                        vx: (Math.random() - 0.5) * 2,
+                        vy: -(2 + Math.random() * 4),
+                        size: (10 + Math.random() * 18) * scaleMult,
+                        life: 1.0
+                    });
+                }
+
+                for (let i = particles.length - 1; i >= 0; i--) {
+                    const p = particles[i];
+                    p.x += p.vx + Math.sin(animTime * 4 + i) * 0.8;
+                    p.y += p.vy * (1 + beatBoost * 0.8);
+                    p.life -= 0.014;
+
+                    if (p.life <= 0) {
+                        particles.splice(i, 1);
+                        continue;
+                    }
+
+                    ctx.save();
+                    ctx.globalAlpha = p.life;
+                    ctx.fillStyle = p.life > 0.65 ? '#ffbe0b' : (p.life > 0.35 ? '#ff6600' : '#ff3d00');
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.size * p.life * (1 + beatBoost * 0.25), 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.restore();
+                }
+
+            } else if (AppState.graphicStyle === 'beams') {
+                const cx = w / 2;
+                const cy = h * 0.85;
+                const beamCount = densityMult === 1 ? 5 : (densityMult === 2 ? 9 : 15);
+                const maxLen = Math.max(w, h) * 1.3;
+                const beamWidth = 0.05 * scaleMult;
+
+                ctx.save();
+                for (let i = 0; i < beamCount; i++) {
+                    const spread = ((i / (beamCount - 1)) - 0.5) * 1.5 + Math.sin(animTime * 1.8 + i) * 0.18;
+                    const angle = -Math.PI / 2 + spread;
+                    ctx.beginPath();
+                    ctx.moveTo(cx, cy);
+                    ctx.lineTo(cx + Math.cos(angle - beamWidth) * maxLen, cy + Math.sin(angle - beamWidth) * maxLen);
+                    ctx.lineTo(cx + Math.cos(angle + beamWidth) * maxLen, cy + Math.sin(angle + beamWidth) * maxLen);
+                    ctx.closePath();
+                    ctx.fillStyle = i % 2 === 0 ? AppState.primaryColor : '#ffbe0b';
+                    ctx.globalAlpha = 0.18 + beatBoost * 0.35;
+                    ctx.fill();
+                }
+                ctx.restore();
+
+            } else if (AppState.graphicStyle === 'radial') {
+                const cx = w / 2;
+                const cy = h / 2;
+                const rings = densityMult === 1 ? 4 : (densityMult === 2 ? 7 : 11);
+                const maxR = Math.min(w, h) * 0.48 * scaleMult;
+
+                ctx.save();
+                for (let i = 1; i <= rings; i++) {
+                    const progress = ((animTime * 0.5 + i / rings) % 1);
+                    const r = progress * maxR;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+                    ctx.strokeStyle = activeColor;
+                    ctx.lineWidth = 4 + beatBoost * 6;
+                    ctx.globalAlpha = (1 - progress) * (0.5 + beatBoost * 0.5);
+                    ctx.stroke();
+                }
+                ctx.restore();
+
+            } else if (AppState.graphicStyle === 'image') {
+                const cx = w / 2;
+                const cy = h / 2;
+                const baseDim = Math.min(w, h) * 0.52 * scaleMult;
+
+                // คำนวณการเคลื่อนไหวของรูปภาพตามที่เลือก
+                let motionScale = 1;
+                let motionAngle = 0;
+                let offsetY = 0;
+
+                if (AppState.imageMotion === 'pulse') {
+                    motionScale = 1 + beatBoost * 0.22;
+                } else if (AppState.imageMotion === 'spin') {
+                    motionAngle = animTime * 1.2;
+                    motionScale = 1 + beatBoost * 0.08;
+                } else if (AppState.imageMotion === 'swing') {
+                    motionAngle = Math.sin(animTime * 3) * 0.22;
+                    motionScale = 1 + beatBoost * 0.1;
+                } else if (AppState.imageMotion === 'float') {
+                    offsetY = Math.sin(animTime * 2.5) * 18;
+                    motionScale = 1 + beatBoost * 0.08;
+                }
+
+                ctx.save();
+                ctx.translate(cx, cy + offsetY);
+                ctx.rotate(motionAngle);
+                ctx.scale(motionScale, motionScale);
+
+                // แสงออร่ารอบรูปตามจังหวะ
+                ctx.shadowColor = AppState.primaryColor;
+                ctx.shadowBlur = 20 + beatBoost * 35;
+
+                if (customUploadedImage) {
+                    if (AppState.imageShape === 'circle') {
+                        ctx.beginPath();
+                        ctx.arc(0, 0, baseDim / 2, 0, Math.PI * 2);
+                        ctx.closePath();
+                        ctx.clip();
+                    }
+                    const imgRatio = customUploadedImage.width / customUploadedImage.height;
+                    let drawW = baseDim;
+                    let drawH = baseDim;
+                    if (AppState.imageShape === 'square') {
+                        if (imgRatio > 1) drawH = baseDim / imgRatio;
+                        else drawW = baseDim * imgRatio;
+                    } else {
+                        if (imgRatio > 1) drawW = baseDim * imgRatio;
+                        else drawH = baseDim / imgRatio;
+                    }
+                    ctx.drawImage(customUploadedImage, -drawW / 2, -drawH / 2, drawW, drawH);
+
+                    ctx.strokeStyle = AppState.primaryColor;
+                    ctx.lineWidth = 6 + beatBoost * 6;
+                    if (AppState.imageShape === 'circle') {
+                        ctx.beginPath();
+                        ctx.arc(0, 0, baseDim / 2, 0, Math.PI * 2);
+                        ctx.stroke();
+                    } else {
+                        ctx.strokeRect(-drawW / 2, -drawH / 2, drawW, drawH);
+                    }
+                } else {
+                    ctx.beginPath();
+                    ctx.arc(0, 0, baseDim / 2, 0, Math.PI * 2);
+                    ctx.fillStyle = 'rgba(255, 102, 0, 0.18)';
+                    ctx.fill();
+                    ctx.strokeStyle = AppState.primaryColor;
+                    ctx.lineWidth = 6;
+                    ctx.stroke();
+
+                    ctx.font = `900 ${Math.floor(baseDim * 0.45)}px 'Kanit', sans-serif`;
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillText('🦁', 0, -baseDim * 0.05);
+
+                    ctx.font = `700 ${Math.floor(baseDim * 0.11)}px 'Kanit', sans-serif`;
+                    ctx.fillStyle = '#ffbe0b';
+                    ctx.fillText('กดปุ่มเลือกรูปภาพด้านล่าง', 0, baseDim * 0.26);
+                }
+                ctx.restore();
+            }
+        }
+
+        // Loop การวาดภาพหลัก
+        function renderLoop(now) {
+            updateBeat(now || performance.now());
+            animTime += 0.025;
+
+            const w = canvas.width;
+            const h = canvas.height;
+
+            // เคลียร์พื้นหลัง
+            ctx.fillStyle = '#050505';
+            ctx.fillRect(0, 0, w, h);
+
+            // คำนวณสีหลักหรือสีไล่เฉด
+            let activeColor = AppState.primaryColor;
+            if (AppState.gradientText) {
+                const grad = ctx.createLinearGradient(0, 0, w, h);
+                grad.addColorStop(0, '#ff3d00');
+                grad.addColorStop(0.5, '#ff9e00');
+                grad.addColorStop(1, '#ffffff');
+                activeColor = grad;
+            }
+
+            if (AppState.mode === 'banner') {
+                const isLandscape = w > h;
+                const sizeMap = isLandscape ? [0.42, 0.58, 0.72] : [0.22, 0.32, 0.42];
+                const fontSize = Math.floor(h * sizeMap[AppState.fontSizeLevel - 1]);
+                ctx.font = `900 ${fontSize}px ${AppState.fontFamily}`;
+                ctx.textBaseline = 'middle';
+
+                const text = AppState.text || 'ORANGE CHEER!';
+                const textWidth = ctx.measureText(text).width;
+
+                if (AppState.scrollSpeed > 0) {
+                    scrollX -= AppState.scrollSpeed * 1.4;
+                    if (scrollX < -textWidth) scrollX = w;
+                } else {
+                    scrollX = (w - textWidth) / 2;
+                }
+
+                // ปรับความสว่างและการเปล่งแสงตามจังหวะ (ตัวอักษรวิ่งนิ่งสมูท ไม่เด้งกระตุก)
+                let textAlpha = 1.0;
+                if (AppState.beatMode === 'smooth') {
+                    textAlpha = 0.55 + AppState.smoothBeat * 0.45;
+                } else if (AppState.beatMode === 'blink') {
+                    textAlpha = 0.15 + AppState.smoothBeat * 0.85;
+                }
+
+                ctx.save();
+                ctx.globalAlpha = textAlpha;
+                ctx.fillStyle = activeColor;
+                ctx.shadowColor = AppState.primaryColor;
+                ctx.shadowBlur = 14 + AppState.smoothBeat * 24;
+                ctx.fillText(text, scrollX, h / 2);
+                ctx.restore();
+
+            } else if (AppState.mode === 'strobe') {
+                let flashColor = AppState.primaryColor;
+                if (AppState.strobeStyle === 'orange-fire') {
+                    flashColor = ORANGE_FIRE_COLORS[AppState.fireColorIndex];
+                } else if (AppState.strobeStyle === 'white') {
+                    flashColor = '#ffffff';
+                }
+                ctx.fillStyle = flashColor;
+                ctx.globalAlpha = AppState.beatMode === 'off' ? 0.85 : Math.max(0.06, AppState.smoothBeat);
+                ctx.fillRect(0, 0, w, h);
+                ctx.globalAlpha = 1;
+
+            } else if (AppState.mode === 'matrix') {
+                renderGraphics(w, h, activeColor);
+            }
+
+            // เอฟเฟกต์กรอบไฟนีออนรอบขอบจอ
+            if (AppState.neonBorder) {
+                const borderEnergy = AppState.beatMode === 'off' ? 0.6 : AppState.smoothBeat;
+                const borderWidth = 10 + borderEnergy * 16;
+                ctx.save();
+                ctx.strokeStyle = AppState.primaryColor;
+                ctx.lineWidth = borderWidth;
+                ctx.shadowColor = AppState.primaryColor;
+                ctx.shadowBlur = 20 + borderEnergy * 25;
+                ctx.globalAlpha = 0.45 + borderEnergy * 0.55;
+                ctx.strokeRect(borderWidth / 2, borderWidth / 2, w - borderWidth, h - borderWidth);
+                ctx.restore();
+            }
+
+            // เอฟเฟกต์คลื่นแสงเวฟตามเลขที่นั่ง (เมื่อหัวหน้าสแตนกดปล่อยเวฟ)
+            if (AppState.waveFlashEnergy > 0.01) {
+                ctx.save();
+                ctx.fillStyle = '#ffffff';
+                ctx.globalAlpha = AppState.waveFlashEnergy * 0.92;
+                ctx.fillRect(0, 0, w, h);
+                ctx.restore();
+                AppState.waveFlashEnergy *= 0.88;
+            }
+
+            requestAnimationFrame(renderLoop);
+        }
+
+        // เริ่มทำงานเมื่อโหลดหน้าเว็บเสร็จ
+        window.onload = function () {
+            requestWakeLock();
+            requestAnimationFrame(renderLoop);
+        };
+    </script>
+</body>
+</html>
